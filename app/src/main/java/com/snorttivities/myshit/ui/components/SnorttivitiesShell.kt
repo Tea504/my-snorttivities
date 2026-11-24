@@ -24,7 +24,9 @@ import com.snorttivities.myshit.viewmodel.MyShitUiState
 @Composable
 fun SnorttivitiesShell(
     uiState: MyShitUiState,
+    isFullscreen: Boolean,
     onNavigate: (String) -> Unit,
+    onExpandNowPlaying: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
@@ -35,26 +37,33 @@ fun SnorttivitiesShell(
     Scaffold(
         containerColor = Obsidian,
         topBar = {
-            SnorttivitiesTopBanner(
-                menuExpanded = menuExpanded,
-                onMenuToggle = { menuExpanded = !menuExpanded },
-                onMenuDismiss = { menuExpanded = false },
-                onNavigate = { route ->
-                    menuExpanded = false
-                    onNavigate(route)
-                }
-            )
+            if (!isFullscreen) {
+                SnorttivitiesTopBanner(
+                    menuExpanded = menuExpanded,
+                    onMenuToggle = { menuExpanded = !menuExpanded },
+                    onMenuDismiss = { menuExpanded = false },
+                    onNavigate = { route ->
+                        menuExpanded = false
+                        onNavigate(route)
+                    }
+                )
+            }
         },
         bottomBar = {
-            StationaryNowPlayingBar(
-                uiState = uiState,
-                onAmpClick = { onNavigate("music") },
-                onPlayPause = onPlayPause,
-                onNext = onNext,
-                onPrevious = onPrevious
-            )
+            if (!isFullscreen) {
+                StationaryNowPlayingBar(
+                    uiState = uiState,
+                    onAmpClick = { onNavigate("music") },
+                    onExpandNowPlaying = onExpandNowPlaying,
+                    onPlayPause = onPlayPause,
+                    onNext = onNext,
+                    onPrevious = onPrevious
+                )
+            }
         },
-        content = content
+        content = { innerPadding ->
+            content(if (isFullscreen) PaddingValues(0.dp) else innerPadding)
+        }
     )
 }
 
@@ -154,6 +163,7 @@ private fun SnorttivitiesTopBanner(
 private fun StationaryNowPlayingBar(
     uiState: MyShitUiState,
     onAmpClick: () -> Unit,
+    onExpandNowPlaying: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit
@@ -184,7 +194,11 @@ private fun StationaryNowPlayingBar(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable(onClick = onExpandNowPlaying)
+            ) {
                 Text(
                     text = uiState.currentTitle,
                     color = CreamText,
@@ -222,6 +236,9 @@ private fun StationaryNowPlayingBar(
                 }
             }
 
+            IconButton(onClick = onExpandNowPlaying) {
+                Icon(Icons.Default.Fullscreen, contentDescription = "Open now playing", tint = AntiqueGold)
+            }
             IconButton(onClick = onPrevious) {
                 Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = AntiqueGold)
             }

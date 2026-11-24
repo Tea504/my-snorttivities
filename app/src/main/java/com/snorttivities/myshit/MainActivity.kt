@@ -5,13 +5,21 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.snorttivities.myshit.ui.components.SnorttivitiesShell
 import com.snorttivities.myshit.ui.screens.*
@@ -30,6 +38,31 @@ class MainActivity : ComponentActivity() {
                 val navController = rememberNavController()
                 val vm: MyShitViewModel = viewModel()
                 val uiState by vm.uiState.collectAsState()
+                val backStackEntry by navController.currentBackStackEntryAsState()
+                val currentRoute = backStackEntry?.destination?.route
+                var videoFullscreen by remember { mutableStateOf(false) }
+                val fullscreen = currentRoute == "now_playing" ||
+                    (currentRoute == "video" && videoFullscreen)
+
+                LaunchedEffect(currentRoute) {
+                    if (currentRoute != "video") videoFullscreen = false
+                }
+
+                LaunchedEffect(fullscreen) {
+                    val controller = WindowCompat.getInsetsController(window, window.decorView)
+                    controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    if (fullscreen) {
+                        controller.hide(WindowInsetsCompat.Type.systemBars())
+                    } else {
+                        controller.show(WindowInsetsCompat.Type.systemBars())
+                    }
+                }
+                DisposableEffect(Unit) {
+                    onDispose {
+                        WindowCompat.getInsetsController(window, window.decorView)
+                            .show(WindowInsetsCompat.Type.systemBars())
+                    }
+                }
 
                 LaunchedEffect(sharedText) {
                     if (!sharedText.isNullOrBlank()) {
@@ -40,8 +73,12 @@ class MainActivity : ComponentActivity() {
 
                 SnorttivitiesShell(
                     uiState = uiState,
+                    isFullscreen = fullscreen,
                     onNavigate = { route ->
                         navController.navigate(route) { launchSingleTop = true }
+                    },
+                    onExpandNowPlaying = {
+                        navController.navigate("now_playing") { launchSingleTop = true }
                     },
                     onPlayPause = { vm.togglePlayPause() },
                     onNext = { vm.skipNext() },
@@ -70,13 +107,24 @@ class MainActivity : ComponentActivity() {
                                 onEqPresetSelect = vm::setEqPreset
                             )
                         }
+                        composable("now_playing") {
+                            NowPlayingScreen(
+                                uiState = uiState,
+                                onBack = { navController.popBackStack() },
+                                onPlayPause = vm::togglePlayPause,
+                                onNext = vm::skipNext,
+                                onPrevious = vm::skipPrevious
+                            )
+                        }
                         composable("video") {
                             VideoScreen(
                                 uiState = uiState,
                                 onScanVideos = vm::scanLocalVideos,
                                 onSelectVideo = vm::selectVideo,
                                 onCloseVideo = vm::clearActiveVideo,
-                                onBoostChange = vm::setBoostPercent
+                                onBoostChange = vm::setBoostPercent,
+                                isFullscreen = videoFullscreen,
+                                onFullscreenChange = { videoFullscreen = it }
                             )
                         }
                         composable("watch_together") {

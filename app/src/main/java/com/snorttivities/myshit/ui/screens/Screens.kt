@@ -275,6 +275,108 @@ fun MusicScreen(
 }
 
 @Composable
+fun NowPlayingScreen(
+    uiState: MyShitUiState,
+    onBack: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Obsidian)
+            .padding(horizontal = 24.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = AntiqueGold)
+            }
+            Text(
+                text = "NOW PLAYING",
+                color = AntiqueGold,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.5.sp,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Spacer(Modifier.weight(1f))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(24.dp))
+                .background(LeatherCard)
+                .border(1.dp, GoldBorderBrush, RoundedCornerShape(24.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Default.MusicNote,
+                contentDescription = "Album artwork",
+                tint = BrightGold,
+                modifier = Modifier.size(112.dp)
+            )
+        }
+        Spacer(Modifier.height(32.dp))
+        Text(
+            text = uiState.currentTitle,
+            color = CreamText,
+            fontSize = 24.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = uiState.currentArtist,
+            color = MutedGoldText,
+            fontSize = 16.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(28.dp))
+        Slider(
+            value = uiState.progressFraction.coerceIn(0f, 1f),
+            onValueChange = {},
+            enabled = false,
+            modifier = Modifier.fillMaxWidth(),
+            colors = SliderDefaults.colors(
+                disabledThumbColor = BrightGold,
+                disabledActiveTrackColor = BrightGold,
+                disabledInactiveTrackColor = LeatherDark
+            )
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onPrevious, modifier = Modifier.size(64.dp)) {
+                Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = AntiqueGold, modifier = Modifier.size(40.dp))
+            }
+            IconButton(onClick = onPlayPause, modifier = Modifier.size(80.dp)) {
+                Icon(
+                    imageVector = if (uiState.isPlaying) Icons.Default.PauseCircle else Icons.Default.PlayCircle,
+                    contentDescription = if (uiState.isPlaying) "Pause" else "Play",
+                    tint = BrightGold,
+                    modifier = Modifier.size(68.dp)
+                )
+            }
+            IconButton(onClick = onNext, modifier = Modifier.size(64.dp)) {
+                Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = AntiqueGold, modifier = Modifier.size(40.dp))
+            }
+        }
+        Spacer(Modifier.weight(1f))
+    }
+}
+
+@Composable
 fun SettingsScreen(
     uiState: MyShitUiState,
     onAmpEnabledChange: (Boolean) -> Unit,

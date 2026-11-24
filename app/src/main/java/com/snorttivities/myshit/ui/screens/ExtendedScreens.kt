@@ -2,6 +2,7 @@ package com.snorttivities.myshit.ui.screens
 
 import android.Manifest
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
@@ -42,7 +43,9 @@ fun VideoScreen(
     onScanVideos: () -> Unit,
     onSelectVideo: (VideoItem) -> Unit,
     onCloseVideo: () -> Unit,
-    onBoostChange: (Int) -> Unit
+    onBoostChange: (Int) -> Unit,
+    isFullscreen: Boolean,
+    onFullscreenChange: (Boolean) -> Unit
 ) {
     val videoPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_VIDEO
@@ -51,6 +54,9 @@ fun VideoScreen(
     }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) onScanVideos()
+    }
+    BackHandler(enabled = isFullscreen) {
+        onFullscreenChange(false)
     }
 
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
@@ -64,7 +70,7 @@ fun VideoScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Obsidian)
-            .padding(16.dp),
+            .then(if (isFullscreen) Modifier else Modifier.padding(16.dp)),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (uiState.activeVideoUri != null) {
@@ -80,107 +86,142 @@ fun VideoScreen(
                 onDispose { videoPlayer.release() }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = uiState.activeVideoTitle,
-                    color = BrightGold,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = {
-                    resizeMode = when (resizeMode) {
-                        AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-                        AspectRatioFrameLayout.RESIZE_MODE_FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                        else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    }
-                }) {
-                    Text(resizeLabel, color = AntiqueGold, fontWeight = FontWeight.Bold)
-                }
-                IconButton(onClick = onCloseVideo) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = CreamText)
-                }
-            }
-
-            AndroidView(
-                factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        player = videoPlayer
-                        this.resizeMode = resizeMode
-                    }
-                },
-                update = { view -> view.resizeMode = resizeMode },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(230.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .border(1.dp, GoldBorderBrush, RoundedCornerShape(14.dp))
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Video Volume Boost: ${uiState.boostPercent}%", color = MutedGoldText, fontSize = 12.sp)
-                Row {
-                    TextButton(onClick = { videoPlayer.seekBack() }) { Text("-10s", color = AntiqueGold) }
-                    TextButton(onClick = { videoPlayer.seekForward() }) { Text("+10s", color = AntiqueGold) }
-                    TextButton(onClick = { onBoostChange((uiState.boostPercent + 25).coerceAtMost(uiState.maxCapPercent)) }) {
-                        Text("+25% AMP", color = NeonPurple)
-                    }
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("LOCAL VIDEOS (${uiState.videos.size})", color = AntiqueGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Button(
-                onClick = { launcher.launch(videoPermission) },
-                colors = ButtonDefaults.buttonColors(containerColor = RoyalPurple)
-            ) {
-                Icon(Icons.Default.VideoLibrary, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Scan Videos", color = Color.White, fontSize = 12.sp)
-            }
-        }
-
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (uiState.videos.isEmpty()) {
-                item {
-                    SnorttivitiesCard {
-                        Text(
-                            "Tap 'Scan Videos' to load local MP4, MKV, and MOV files with 200% boost and aspect-ratio controls.",
-                            color = MutedGoldText,
-                            fontSize = 13.sp
-                        )
+            if (isFullscreen) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black)
+                ) {
+                    AndroidView(
+                        factory = { ctx ->
+                            PlayerView(ctx).apply {
+                                player = videoPlayer
+                                this.resizeMode = resizeMode
+                            }
+                        },
+                        update = { view ->
+                            view.player = videoPlayer
+                            view.resizeMode = resizeMode
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    IconButton(
+                        onClick = { onFullscreenChange(false) },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(12.dp)
+                    ) {
+                        Icon(Icons.Default.FullscreenExit, contentDescription = "Exit fullscreen", tint = Color.White)
                     }
                 }
             } else {
-                items(uiState.videos) { video ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(LeatherCard)
-                            .border(1.dp, BurnishedGold.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                            .clickable { onSelectVideo(video) }
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.Movie, contentDescription = null, tint = AntiqueGold)
-                        Spacer(Modifier.width(12.dp))
-                        Text(video.title, color = CreamText, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Icon(Icons.Default.PlayArrow, contentDescription = "Play", tint = BrightGold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = uiState.activeVideoTitle,
+                        color = BrightGold,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = {
+                        resizeMode = when (resizeMode) {
+                            AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                            AspectRatioFrameLayout.RESIZE_MODE_FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                            else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        }
+                    }) {
+                        Text(resizeLabel, color = AntiqueGold, fontWeight = FontWeight.Bold)
+                    }
+                    IconButton(onClick = { onFullscreenChange(true) }) {
+                        Icon(Icons.Default.Fullscreen, contentDescription = "Enter fullscreen", tint = AntiqueGold)
+                    }
+                    IconButton(onClick = onCloseVideo) {
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = CreamText)
+                    }
+                }
+
+                AndroidView(
+                    factory = { ctx ->
+                        PlayerView(ctx).apply {
+                            player = videoPlayer
+                            this.resizeMode = resizeMode
+                        }
+                    },
+                    update = { view -> view.resizeMode = resizeMode },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(230.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(1.dp, GoldBorderBrush, RoundedCornerShape(14.dp))
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Video Volume Boost: ${uiState.boostPercent}%", color = MutedGoldText, fontSize = 12.sp)
+                    Row {
+                        TextButton(onClick = { videoPlayer.seekBack() }) { Text("-10s", color = AntiqueGold) }
+                        TextButton(onClick = { videoPlayer.seekForward() }) { Text("+10s", color = AntiqueGold) }
+                        TextButton(onClick = { onBoostChange((uiState.boostPercent + 25).coerceAtMost(uiState.maxCapPercent)) }) {
+                            Text("+25% AMP", color = NeonPurple)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!isFullscreen) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("LOCAL VIDEOS (${uiState.videos.size})", color = AntiqueGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Button(
+                    onClick = { launcher.launch(videoPermission) },
+                    colors = ButtonDefaults.buttonColors(containerColor = RoyalPurple)
+                ) {
+                    Icon(Icons.Default.VideoLibrary, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Scan Videos", color = Color.White, fontSize = 12.sp)
+                }
+            }
+
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (uiState.videos.isEmpty()) {
+                    item {
+                        SnorttivitiesCard {
+                            Text(
+                                "Tap 'Scan Videos' to load local MP4, MKV, and MOV files with 200% boost and aspect-ratio controls.",
+                                color = MutedGoldText,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                } else {
+                    items(uiState.videos) { video ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(LeatherCard)
+                                .border(1.dp, BurnishedGold.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                                .clickable { onSelectVideo(video) }
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Movie, contentDescription = null, tint = AntiqueGold)
+                            Spacer(Modifier.width(12.dp))
+                            Text(video.title, color = CreamText, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Icon(Icons.Default.PlayArrow, contentDescription = "Play", tint = BrightGold)
+                        }
                     }
                 }
             }
