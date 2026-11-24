@@ -1,0 +1,34 @@
+package com.snorttivities.myshit.viewmodel
+
+import android.app.Application
+import android.app.DownloadManager
+import android.content.ComponentName
+import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.MoreExecutors
+import com.snorttivities.myshit.data.AudioTrack
+import com.snorttivities.myshit.data.DownloadedFile
+import com.snorttivities.myshit.data.MediaStoreRepository
+import com.snorttivities.myshit.data.VideoItem
+import com.snorttivities.myshit.playback.AmpBridge
+import com.snorttivities.myshit.playback.PlaybackService
+import com.snorttivities.myshit.widget.SnorttivitiesWidgetProvider
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+// ... existing data classes and MyShitUiState are kept below unchanged ...
