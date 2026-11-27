@@ -1,10 +1,10 @@
-package com.snorttivities.myshit.playback
+package com.snorttivities.myshit.playback;
 
-import android.media.audiofx.DynamicsProcessing
-import android.media.audiofx.Equalizer
-import android.media.audiofx.LoudnessEnhancer
-import android.os.Build
-import android.util.Log
+import android.media.audiofx.DynamicsProcessing;
+import android.media.audiofx.Equalizer;
+import android.media.audiofx.LoudnessEnhancer;
+import android.os.Build;
+import android.util.Log;
 
 public class AudioAmpEngine {
     private static final String TAG = "AudioAmpEngine";
@@ -27,15 +27,17 @@ public class AudioAmpEngine {
         try {
             loudnessEnhancer = new LoudnessEnhancer(audioSessionId);
             loudnessEnhancer.setEnabled(false);
-        } catch (Throwable error) {
+        } catch (RuntimeException error) {
             Log.w(TAG, "LoudnessEnhancer unavailable", error);
+            loudnessEnhancer = null;
         }
 
         try {
             equalizer = new Equalizer(0, audioSessionId);
             equalizer.setEnabled(true);
-        } catch (Throwable error) {
+        } catch (RuntimeException error) {
             Log.w(TAG, "Equalizer unavailable", error);
+            equalizer = null;
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -43,23 +45,23 @@ public class AudioAmpEngine {
                 DynamicsProcessing.Config.Builder builder =
                         new DynamicsProcessing.Config.Builder(
                                 DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
-                                2, false, 0, false, 0, false, 0, true
-                        );
+                                2, false, 0, false, 0, false, 0, true);
                 dynamicsProcessing = new DynamicsProcessing(0, audioSessionId, builder.build());
                 DynamicsProcessing.Limiter limiter = new DynamicsProcessing.Limiter(
-                        clipGuardEnabled,
-                        true,
-                        0,
-                        2.0f,
-                        50.0f,
-                        10.0f,
-                        -1.0f,
-                        0.0f
-                );
+                        clipGuardEnabled, true, 0,
+                        2.0f, 50.0f, 10.0f, -1.0f, 0.0f);
                 dynamicsProcessing.setLimiterAllChannelsTo(limiter);
                 dynamicsProcessing.setEnabled(clipGuardEnabled);
-            } catch (Throwable error) {
+            } catch (RuntimeException error) {
                 Log.w(TAG, "DynamicsProcessing limiter unavailable", error);
+                if (dynamicsProcessing != null) {
+                    try {
+                        dynamicsProcessing.release();
+                    } catch (RuntimeException ignored) {
+                        // Best-effort cleanup for an optional platform effect.
+                    }
+                    dynamicsProcessing = null;
+                }
             }
         }
 
@@ -84,7 +86,7 @@ public class AudioAmpEngine {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && dynamicsProcessing != null) {
             try {
                 dynamicsProcessing.setEnabled(enabled);
-            } catch (Throwable error) {
+            } catch (RuntimeException error) {
                 Log.w(TAG, "Failed to toggle Clip Guard", error);
             }
         }
@@ -96,7 +98,9 @@ public class AudioAmpEngine {
     }
 
     public synchronized void applyEqPreset(String presetName) {
-        if (equalizer == null) return;
+        if (equalizer == null) {
+            return;
+        }
         try {
             short bands = equalizer.getNumberOfBands();
             short[] range = equalizer.getBandLevelRange();
@@ -104,11 +108,14 @@ public class AudioAmpEngine {
             short max = range[1];
 
             int[] targetMb;
-            switch (presetName) {
-                case "NOLA Bounce": targetMb = new int[]{600, 350, -100, 250, 450}; break;
-                case "Velvet Lounge": targetMb = new int[]{250, 150, 100, 200, -100}; break;
-                case "Bass Boost": targetMb = new int[]{800, 500, 0, 0, 100}; break;
-                default: targetMb = new int[]{0, 0, 0, 0, 0}; break;
+            if ("NOLA Bounce".equals(presetName)) {
+                targetMb = new int[]{600, 350, -100, 250, 450};
+            } else if ("Velvet Lounge".equals(presetName)) {
+                targetMb = new int[]{250, 150, 100, 200, -100};
+            } else if ("Bass Boost".equals(presetName)) {
+                targetMb = new int[]{800, 500, 0, 0, 100};
+            } else {
+                targetMb = new int[]{0, 0, 0, 0, 0};
             }
 
             for (short i = 0; i < bands; i++) {
@@ -116,39 +123,52 @@ public class AudioAmpEngine {
                 short clamped = (short) Math.max(min, Math.min(max, raw));
                 equalizer.setBandLevel(i, clamped);
             }
-        } catch (Throwable error) {
+        } catch (RuntimeException error) {
             Log.w(TAG, "Failed to apply EQ preset", error);
         }
     }
 
     private void applyBoostInternal() {
-        if (loudnessEnhancer == null) return;
+        if (loudnessEnhancer == null) {
+            return;
+        }
         try {
             if (!ampEnabled || currentBoostPercent <= 100) {
                 loudnessEnhancer.setTargetGain(0);
                 loudnessEnhancer.setEnabled(false);
             } else {
-                // Reduce the default high-gain behavior and keep it bounded by the UI cap.
                 int gainMb = Math.min(1000, (currentBoostPercent - 100) * 10);
                 loudnessEnhancer.setTargetGain(gainMb);
                 loudnessEnhancer.setEnabled(true);
             }
-        } catch (Throwable error) {
+        } catch (RuntimeException error) {
             Log.w(TAG, "Failed to set target gain", error);
         }
     }
 
     public synchronized void release() {
         if (loudnessEnhancer != null) {
-            try { loudnessEnhancer.release(); } catch (Throwable ignored) {}
+            try {
+                loudnessEnhancer.release();
+            } catch (RuntimeException ignored) {
+                // Best-effort cleanup for an optional platform effect.
+            }
             loudnessEnhancer = null;
         }
         if (equalizer != null) {
-            try { equalizer.release(); } catch (Throwable ignored) {}
+            try {
+                equalizer.release();
+            } catch (RuntimeException ignored) {
+                // Best-effort cleanup for an optional platform effect.
+            }
             equalizer = null;
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && dynamicsProcessing != null) {
-            try { dynamicsProcessing.release(); } catch (Throwable ignored) {}
+        if (dynamicsProcessing != null) {
+            try {
+                dynamicsProcessing.release();
+            } catch (RuntimeException ignored) {
+                // Best-effort cleanup for an optional platform effect.
+            }
             dynamicsProcessing = null;
         }
     }
