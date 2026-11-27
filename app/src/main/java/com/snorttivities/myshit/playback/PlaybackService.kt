@@ -1,5 +1,6 @@
 package com.snorttivities.myshit.playback
 
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -21,11 +22,14 @@ class PlaybackService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
+
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
+        // Keep audio-effect initialization isolated from player/service startup. OEM audio
+        // effects are optional and AudioAmpEngine handles unsupported implementations.
         val exoPlayer = ExoPlayer.Builder(this)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
@@ -42,7 +46,16 @@ class PlaybackService : MediaSessionService() {
         }
 
         player = exoPlayer
-        mediaSession = MediaSession.Builder(this, exoPlayer).build()
+        try {
+            mediaSession = MediaSession.Builder(this, exoPlayer).build()
+        } catch (error: RuntimeException) {
+            // Avoid leaking a player if MediaSession construction fails on a device.
+            player = null
+            exoPlayer.release()
+            AmpBridge.engine.release()
+            Log.e(TAG, "Unable to create media session", error)
+            throw error
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
@@ -50,13 +63,19 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        AmpBridge.engine.release()
-        mediaSession?.run {
-            player.release()
-            release()
-            mediaSession = null
-        }
+        val session = mediaSession
+        mediaSession = null
+        session?.release()
+
+        val exoPlayer = player
         player = null
+        exoPlayer?.release()
+
+        AmpBridge.engine.release()
         super.onDestroy()
+    }
+
+    private companion object {
+        const val TAG = "PlaybackService"
     }
 }
