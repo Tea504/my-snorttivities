@@ -32,7 +32,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-data class StudioTrackState(
+ data class StudioTrackState(
     val index: Int,
     val name: String,
     val volume: Float = 0.85f,
@@ -41,10 +41,7 @@ data class StudioTrackState(
     val hasRecording: Boolean = false
 )
 
-data class ChatMessage(
-    val sender: String,
-    val text: String
-)
+data class ChatMessage(val sender: String, val text: String)
 
 data class MyShitUiState(
     val tracks: List<AudioTrack> = emptyList(),
@@ -68,17 +65,11 @@ data class MyShitUiState(
     val headsetControlsEnabled: Boolean = true,
     val streamUrlInput: String = "",
     val downloadStatusMessage: String = "",
-    // Watch Together (Phase 5)
     val roomCode: String = "SNORT-504",
     val inWatchRoom: Boolean = false,
     val countdownSeconds: Int = 0,
-    val chatMessages: List<ChatMessage> = listOf(
-        ChatMessage("Host", "Welcome to the Snorttivities Watch Room.")
-    ),
-    // Multitrack Studio (Phase 5)
-    val studioTracks: List<StudioTrackState> = List(5) { idx ->
-        StudioTrackState(index = idx + 1, name = "Track ${idx + 1}")
-    },
+    val chatMessages: List<ChatMessage> = listOf(ChatMessage("Host", "Welcome to the Snorttivities Watch Room.")),
+    val studioTracks: List<StudioTrackState> = List(5) { StudioTrackState(index = it + 1, name = "Track ${it + 1}") },
     val isRecording: Boolean = false,
     val activeRecordTrack: Int = 1,
     val metronomeEnabled: Boolean = false,
@@ -87,11 +78,9 @@ data class MyShitUiState(
 )
 
 class MyShitViewModel(application: Application) : AndroidViewModel(application) {
-
     private val repository = MediaStoreRepository(application)
     private val _uiState = MutableStateFlow(MyShitUiState())
     val uiState: StateFlow<MyShitUiState> = _uiState.asStateFlow()
-
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
 
@@ -103,11 +92,7 @@ class MyShitViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun hasAudioPermission(context: Context): Boolean {
-        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            android.Manifest.permission.READ_MEDIA_AUDIO
-        } else {
-            android.Manifest.permission.READ_EXTERNAL_STORAGE
-        }
+        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) android.Manifest.permission.READ_MEDIA_AUDIO else android.Manifest.permission.READ_EXTERNAL_STORAGE
         return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
     }
 
@@ -116,33 +101,27 @@ class MyShitViewModel(application: Application) : AndroidViewModel(application) 
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
         controllerFuture = future
-        future.addListener(
-            {
-                try {
-                    val controller = future.get()
-                    mediaController = controller
-                    controller.addListener(object : Player.Listener {
-                        override fun onIsPlayingChanged(isPlaying: Boolean) {
-                            _uiState.update { it.copy(isPlaying = isPlaying) }
-                        }
-
-                        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                            val meta = mediaItem?.mediaMetadata
-                            if (meta != null) {
-                                val title = meta.title?.toString() ?: "Untitled"
-                                val artist = meta.artist?.toString() ?: "Unknown Artist"
-                                _uiState.update {
-                                    it.copy(currentTitle = title, currentArtist = artist)
-                                }
-                                SnorttivitiesWidgetProvider.pushTrackUpdate(context, title, artist)
-                            }
-                        }
-                    })
-                } catch (_: Exception) {
-                }
-            },
-            MoreExecutors.directExecutor()
-        )
+        future.addListener({
+            try {
+                val controller = future.get()
+                mediaController = controller
+                controller.addListener(object : Player.Listener {
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        _uiState.update { it.copy(isPlaying = isPlaying) }
+                        SnorttivitiesWidgetProvider.pushPlaybackState(context, isPlaying)
+                    }
+                    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        val meta = mediaItem?.mediaMetadata ?: return
+                        val title = meta.title?.toString() ?: "Untitled"
+                        val artist = meta.artist?.toString() ?: "Unknown Artist"
+                        _uiState.update { it.copy(currentTitle = title, currentArtist = artist) }
+                        SnorttivitiesWidgetProvider.pushTrackUpdate(context, title, artist, controller.isPlaying)
+                    }
+                })
+            } catch (_: Exception) {
+                // Controller startup errors are deliberately outside this requested work scope.
+            }
+        }, MoreExecutors.directExecutor())
     }
 
     private fun startProgressLoop() {
@@ -150,8 +129,7 @@ class MyShitViewModel(application: Application) : AndroidViewModel(application) 
             while (true) {
                 val controller = mediaController
                 if (controller != null && controller.duration > 0L) {
-                    val fraction = (controller.currentPosition.toFloat() / controller.duration.toFloat())
-                        .coerceIn(0f, 1f)
+                    val fraction = (controller.currentPosition.toFloat() / controller.duration.toFloat()).coerceIn(0f, 1f)
                     _uiState.update { it.copy(progressFraction = fraction) }
                 }
                 delay(500L)
@@ -159,61 +137,28 @@ class MyShitViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun scanLocalAudio() {
-        viewModelScope.launch {
-            val loaded = repository.loadLocalAudio()
-            _uiState.update { it.copy(tracks = loaded) }
-        }
-    }
-
-    fun scanLocalVideos() {
-        viewModelScope.launch {
-            val loaded = repository.loadLocalVideos()
-            _uiState.update { it.copy(videos = loaded) }
-        }
-    }
-
-    fun refreshDownloads() {
-        viewModelScope.launch {
-            val loaded = repository.loadDownloads()
-            _uiState.update { it.copy(downloads = loaded) }
-        }
-    }
+    fun scanLocalAudio() { viewModelScope.launch { _uiState.update { it.copy(tracks = repository.loadLocalAudio()) } } }
+    fun scanLocalVideos() { viewModelScope.launch { _uiState.update { it.copy(videos = repository.loadLocalVideos()) } } }
+    fun refreshDownloads() { viewModelScope.launch { _uiState.update { it.copy(downloads = repository.loadDownloads()) } } }
 
     fun playTrack(track: AudioTrack) {
         val controller = mediaController ?: return
         val allTracks = _uiState.value.tracks
         val startIndex = allTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-
-        val mediaItems = allTracks.map { t ->
-            MediaItem.Builder()
-                .setUri(t.contentUri)
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(t.title)
-                        .setArtist(t.artist)
-                        .setAlbumTitle(t.album)
-                        .build()
-                )
-                .build()
+        val mediaItems = allTracks.map { item ->
+            MediaItem.Builder().setUri(item.contentUri).setMediaMetadata(
+                MediaMetadata.Builder().setTitle(item.title).setArtist(item.artist).setAlbumTitle(item.album).build()
+            ).build()
         }
-
         if (mediaItems.isNotEmpty()) {
             controller.setMediaItems(mediaItems, startIndex, 0L)
             controller.prepare()
             controller.play()
         }
-
-        SnorttivitiesWidgetProvider.pushTrackUpdate(getApplication(), track.title, track.artist)
-
+        SnorttivitiesWidgetProvider.pushTrackUpdate(getApplication(), track.title, track.artist, true)
         _uiState.update { state ->
-            val updatedRecent = (listOf(track) + state.recentlyPlayed.filter { it.id != track.id }).take(10)
-            state.copy(
-                currentTitle = track.title,
-                currentArtist = track.artist,
-                isPlaying = true,
-                recentlyPlayed = updatedRecent
-            )
+            val recent = (listOf(track) + state.recentlyPlayed.filter { it.id != track.id }).take(10)
+            state.copy(currentTitle = track.title, currentArtist = track.artist, isPlaying = true, recentlyPlayed = recent)
         }
     }
 
@@ -221,181 +166,68 @@ class MyShitViewModel(application: Application) : AndroidViewModel(application) 
         val trimmed = url.trim()
         if (trimmed.isEmpty()) return
         val controller = mediaController ?: return
-        val item = MediaItem.Builder()
-            .setUri(Uri.parse(trimmed))
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle("Stream: ${trimmed.substringAfterLast('/').ifBlank { "Live Media" }}")
-                    .setArtist("Snorttivities Streamer")
-                    .build()
-            )
-            .build()
+        val item = MediaItem.Builder().setUri(Uri.parse(trimmed)).setMediaMetadata(
+            MediaMetadata.Builder().setTitle("Stream: ${trimmed.substringAfterLast('/').ifBlank { "Live Media" }}").setArtist("Snorttivities Streamer").build()
+        ).build()
         controller.setMediaItem(item)
         controller.prepare()
         controller.play()
-        _uiState.update {
-            it.copy(
-                currentTitle = "Streaming URL",
-                currentArtist = trimmed,
-                isPlaying = true
-            )
-        }
+        _uiState.update { it.copy(currentTitle = "Streaming URL", currentArtist = trimmed, isPlaying = true) }
     }
 
     fun enqueueDownload(url: String) {
         val trimmed = url.trim()
-        if (!trimmed.startsWith("http")) {
-            _uiState.update { it.copy(downloadStatusMessage = "Enter a valid http/https media URL.") }
-            return
-        }
+        if (!trimmed.startsWith("http")) { _uiState.update { it.copy(downloadStatusMessage = "Enter a valid http/https media URL.") }; return }
         try {
             val context = getApplication<Application>()
-            val fileName = trimmed.substringAfterLast('/').substringBefore('?').ifBlank {
-                "snorttivities_${System.currentTimeMillis()}.mp4"
-            }
-            val request = DownloadManager.Request(Uri.parse(trimmed))
-                .setTitle("My Shit: $fileName")
-                .setDescription("Downloading to Snorttivities Vault")
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, fileName)
-
-            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            dm.enqueue(request)
+            val fileName = trimmed.substringAfterLast('/').substringBefore('?').ifBlank { "snorttivities_${System.currentTimeMillis()}.mp4" }
+            val request = DownloadManager.Request(Uri.parse(trimmed)).setTitle("My Shit: $fileName").setDescription("Downloading to Snorttivities Vault").setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, fileName)
+            (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
             _uiState.update { it.copy(downloadStatusMessage = "Queued download: $fileName") }
-        } catch (e: Exception) {
-            _uiState.update { it.copy(downloadStatusMessage = "Download error: ${e.localizedMessage}") }
-        }
+        } catch (e: Exception) { _uiState.update { it.copy(downloadStatusMessage = "Download error: ${e.localizedMessage}") } }
     }
 
-    fun deleteDownload(path: String) {
-        repository.deleteDownload(path)
-        refreshDownloads()
-    }
-
-    fun selectVideo(video: VideoItem) {
-        _uiState.update { it.copy(activeVideoUri = video.contentUri, activeVideoTitle = video.title) }
-    }
-
-    fun clearActiveVideo() {
-        _uiState.update { it.copy(activeVideoUri = null, activeVideoTitle = "") }
-    }
-
-    fun togglePlayPause() {
-        val controller = mediaController ?: return
-        if (controller.isPlaying) controller.pause() else controller.play()
-    }
-
+    fun deleteDownload(path: String) { repository.deleteDownload(path); refreshDownloads() }
+    fun selectVideo(video: VideoItem) { _uiState.update { it.copy(activeVideoUri = video.contentUri, activeVideoTitle = video.title) } }
+    fun clearActiveVideo() { _uiState.update { it.copy(activeVideoUri = null, activeVideoTitle = "") } }
+    fun togglePlayPause() { val controller = mediaController ?: return; if (controller.isPlaying) controller.pause() else controller.play() }
     fun skipNext() { mediaController?.seekToNextMediaItem() }
     fun skipPrevious() { mediaController?.seekToPreviousMediaItem() }
 
     fun setBoostPercent(percent: Int) {
-        val cap = _uiState.value.maxCapPercent
-        val clamped = percent.coerceIn(0, cap)
+        val clamped = percent.coerceIn(0, _uiState.value.maxCapPercent)
         val controller = mediaController
-        if (clamped <= 100) {
-            controller?.volume = clamped / 100f
-            AmpBridge.engine.setBoostPercent(100)
-        } else {
-            controller?.volume = 1.0f
-            AmpBridge.engine.setBoostPercent(clamped)
-        }
+        if (clamped <= 100) { controller?.volume = clamped / 100f; AmpBridge.engine.setBoostPercent(100) }
+        else { controller?.volume = 1f; AmpBridge.engine.setBoostPercent(clamped) }
         _uiState.update { it.copy(boostPercent = clamped) }
     }
-
-    fun setAmpEnabled(enabled: Boolean) {
-        AmpBridge.engine.setAmpEnabled(enabled)
-        _uiState.update { it.copy(ampEnabled = enabled) }
-    }
-
-    fun setClipGuardEnabled(enabled: Boolean) {
-        AmpBridge.engine.setClipGuardEnabled(enabled)
-        _uiState.update { it.copy(clipGuardEnabled = enabled) }
-    }
-
-    fun setMaxCapPercent(cap: Int) {
-        AmpBridge.engine.setMaxCapPercent(cap)
-        _uiState.update { state ->
-            state.copy(maxCapPercent = cap, boostPercent = state.boostPercent.coerceAtMost(cap))
-        }
-    }
-
-    fun setEqPreset(preset: String) {
-        AmpBridge.engine.applyEqPreset(preset)
-        _uiState.update { it.copy(eqPreset = preset) }
-    }
-
+    fun setAmpEnabled(enabled: Boolean) { AmpBridge.engine.setAmpEnabled(enabled); _uiState.update { it.copy(ampEnabled = enabled) } }
+    fun setClipGuardEnabled(enabled: Boolean) { AmpBridge.engine.setClipGuardEnabled(enabled); _uiState.update { it.copy(clipGuardEnabled = enabled) } }
+    fun setMaxCapPercent(cap: Int) { AmpBridge.engine.setMaxCapPercent(cap); _uiState.update { it.copy(maxCapPercent = cap, boostPercent = it.boostPercent.coerceAtMost(cap)) } }
+    fun setEqPreset(preset: String) { AmpBridge.engine.applyEqPreset(preset); _uiState.update { it.copy(eqPreset = preset) } }
     fun updateSearchQuery(query: String) { _uiState.update { it.copy(searchQuery = query) } }
     fun updateStreamUrl(url: String) { _uiState.update { it.copy(streamUrlInput = url) } }
     fun toggleSubtitles(enabled: Boolean) { _uiState.update { it.copy(subtitlesEnabled = enabled) } }
     fun toggleGestures(enabled: Boolean) { _uiState.update { it.copy(gesturesEnabled = enabled) } }
     fun toggleHeadsetControls(enabled: Boolean) { _uiState.update { it.copy(headsetControlsEnabled = enabled) } }
-
-    // Phase 5: Watch Together
     fun updateRoomCode(code: String) { _uiState.update { it.copy(roomCode = code.uppercase()) } }
-    fun joinWatchRoom() {
-        _uiState.update { it.copy(inWatchRoom = true) }
-        startCountdown()
-    }
+    fun joinWatchRoom() { _uiState.update { it.copy(inWatchRoom = true) }; startCountdown() }
     fun leaveWatchRoom() { _uiState.update { it.copy(inWatchRoom = false, countdownSeconds = 0) } }
-    fun startCountdown() {
-        viewModelScope.launch {
-            for (sec in 3 downTo 1) {
-                _uiState.update { it.copy(countdownSeconds = sec) }
-                delay(1000L)
-            }
-            _uiState.update { it.copy(countdownSeconds = 0) }
-        }
-    }
-    fun sendChatMessage(text: String) {
-        val clean = text.trim()
-        if (clean.isEmpty()) return
-        _uiState.update { state ->
-            state.copy(chatMessages = state.chatMessages + ChatMessage("TJ", clean))
-        }
-    }
-
-    // Phase 5: Multitrack Studio
+    fun startCountdown() { viewModelScope.launch { for (sec in 3 downTo 1) { _uiState.update { it.copy(countdownSeconds = sec) }; delay(1000L) }; _uiState.update { it.copy(countdownSeconds = 0) } } }
+    fun sendChatMessage(text: String) { val clean = text.trim(); if (clean.isNotEmpty()) _uiState.update { it.copy(chatMessages = it.chatMessages + ChatMessage("TJ", clean)) } }
     fun selectRecordTrack(index: Int) { _uiState.update { it.copy(activeRecordTrack = index) } }
     fun toggleStudioRecording() {
         _uiState.update { state ->
-            val nextRec = !state.isRecording
-            val updatedTracks = if (!nextRec) {
-                state.studioTracks.map {
-                    if (it.index == state.activeRecordTrack) it.copy(hasRecording = true) else it
-                }
-            } else state.studioTracks
-            state.copy(
-                isRecording = nextRec,
-                studioTracks = updatedTracks,
-                studioStatus = if (nextRec) "Recording Track ${state.activeRecordTrack}..." else "Saved take on Track ${state.activeRecordTrack}"
-            )
+            val next = !state.isRecording
+            val tracks = if (!next) state.studioTracks.map { if (it.index == state.activeRecordTrack) it.copy(hasRecording = true) else it } else state.studioTracks
+            state.copy(isRecording = next, studioTracks = tracks, studioStatus = if (next) "Recording Track ${state.activeRecordTrack}..." else "Saved take on Track ${state.activeRecordTrack}")
         }
     }
-    fun setStudioTrackVolume(index: Int, volume: Float) {
-        _uiState.update { state ->
-            state.copy(studioTracks = state.studioTracks.map {
-                if (it.index == index) it.copy(volume = volume) else it
-            })
-        }
-    }
-    fun toggleStudioTrackMute(index: Int) {
-        _uiState.update { state ->
-            state.copy(studioTracks = state.studioTracks.map {
-                if (it.index == index) it.copy(muted = !it.muted) else it
-            })
-        }
-    }
-    fun toggleStudioTrackSolo(index: Int) {
-        _uiState.update { state ->
-            state.copy(studioTracks = state.studioTracks.map {
-                if (it.index == index) it.copy(solo = !it.solo) else it
-            })
-        }
-    }
+    fun setStudioTrackVolume(index: Int, volume: Float) { _uiState.update { state -> state.copy(studioTracks = state.studioTracks.map { if (it.index == index) it.copy(volume = volume) else it }) } }
+    fun toggleStudioTrackMute(index: Int) { _uiState.update { state -> state.copy(studioTracks = state.studioTracks.map { if (it.index == index) it.copy(muted = !it.muted) else it }) } }
+    fun toggleStudioTrackSolo(index: Int) { _uiState.update { state -> state.copy(studioTracks = state.studioTracks.map { if (it.index == index) it.copy(solo = !it.solo) else it }) } }
     fun toggleMetronome() { _uiState.update { it.copy(metronomeEnabled = !it.metronomeEnabled) } }
-    fun exportStudioMixdown() {
-        _uiState.update { it.copy(studioStatus = "Exported WAV mixdown to Snorttivities Vault") }
-    }
+    fun exportStudioMixdown() { _uiState.update { it.copy(studioStatus = "Exported WAV mixdown to Snorttivities Vault") } }
 
     override fun onCleared() {
         controllerFuture?.let { MediaController.releaseFuture(it) }

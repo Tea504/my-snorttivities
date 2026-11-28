@@ -29,9 +29,7 @@ import com.snorttivities.myshit.viewmodel.MyShitViewModel
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val sharedText = if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
-            intent.getStringExtra(Intent.EXTRA_TEXT)
-        } else null
+        val sharedText = if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") intent.getStringExtra(Intent.EXTRA_TEXT) else null
 
         setContent {
             SnorttivitiesTheme {
@@ -39,31 +37,19 @@ class MainActivity : ComponentActivity() {
                 val vm: MyShitViewModel = viewModel()
                 val uiState by vm.uiState.collectAsState()
                 val backStackEntry by navController.currentBackStackEntryAsState()
-                val currentRoute = backStackEntry?.destination?.route
+                val currentRoute = backStackEntry?.destination?.route ?: "home"
                 var videoFullscreen by remember { mutableStateOf(false) }
-                val fullscreen = currentRoute == "now_playing" ||
-                    (currentRoute == "video" && videoFullscreen)
+                val fullscreen = currentRoute == "now_playing" || (currentRoute == "video" && videoFullscreen)
 
-                LaunchedEffect(currentRoute) {
-                    if (currentRoute != "video") videoFullscreen = false
-                }
-
+                LaunchedEffect(currentRoute) { if (currentRoute != "video") videoFullscreen = false }
                 LaunchedEffect(fullscreen) {
                     val controller = WindowCompat.getInsetsController(window, window.decorView)
                     controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                    if (fullscreen) {
-                        controller.hide(WindowInsetsCompat.Type.systemBars())
-                    } else {
-                        controller.show(WindowInsetsCompat.Type.systemBars())
-                    }
+                    if (fullscreen) controller.hide(WindowInsetsCompat.Type.systemBars()) else controller.show(WindowInsetsCompat.Type.systemBars())
                 }
                 DisposableEffect(Unit) {
-                    onDispose {
-                        WindowCompat.getInsetsController(window, window.decorView)
-                            .show(WindowInsetsCompat.Type.systemBars())
-                    }
+                    onDispose { WindowCompat.getInsetsController(window, window.decorView).show(WindowInsetsCompat.Type.systemBars()) }
                 }
-
                 LaunchedEffect(sharedText) {
                     if (!sharedText.isNullOrBlank()) {
                         vm.updateStreamUrl(sharedText)
@@ -74,106 +60,46 @@ class MainActivity : ComponentActivity() {
                 SnorttivitiesShell(
                     uiState = uiState,
                     isFullscreen = fullscreen,
-                    onNavigate = { route ->
-                        navController.navigate(route) { launchSingleTop = true }
-                    },
-                    onExpandNowPlaying = {
-                        navController.navigate("now_playing") { launchSingleTop = true }
-                    },
-                    onPlayPause = { vm.togglePlayPause() },
-                    onNext = { vm.skipNext() },
-                    onPrevious = { vm.skipPrevious() }
+                    currentRoute = currentRoute,
+                    onNavigate = { route -> navController.navigate(route) { launchSingleTop = true } },
+                    onExpandNowPlaying = { navController.navigate("now_playing") { launchSingleTop = true } },
+                    onPlayPause = vm::togglePlayPause,
+                    onNext = vm::skipNext,
+                    onPrevious = vm::skipPrevious
                 ) { innerPadding ->
-                    NavHost(
-                        navController = navController,
-                        startDestination = "home",
-                        modifier = Modifier.padding(innerPadding)
-                    ) {
+                    NavHost(navController = navController, startDestination = "home", modifier = Modifier.padding(innerPadding)) {
                         composable("home") {
-                            HomeScreen(
+                            SnorttivitiesHomeScreen(
                                 uiState = uiState,
                                 onSearchChange = vm::updateSearchQuery,
                                 onNavigate = { route -> navController.navigate(route) },
-                                onPlayTrack = vm::playTrack
-                            )
-                        }
-                        composable("music") {
-                            MusicScreen(
-                                uiState = uiState,
-                                onScanAudio = vm::scanLocalAudio,
                                 onPlayTrack = vm::playTrack,
-                                onBoostChange = vm::setBoostPercent,
-                                onClipGuardToggle = vm::setClipGuardEnabled,
-                                onEqPresetSelect = vm::setEqPreset
-                            )
-                        }
-                        composable("now_playing") {
-                            NowPlayingScreen(
-                                uiState = uiState,
-                                onBack = { navController.popBackStack() },
                                 onPlayPause = vm::togglePlayPause,
                                 onNext = vm::skipNext,
                                 onPrevious = vm::skipPrevious
                             )
                         }
+                        composable("music") {
+                            MusicScreen(uiState, vm::scanLocalAudio, vm::playTrack, vm::setBoostPercent, vm::setClipGuardEnabled, vm::setEqPreset)
+                        }
+                        composable("now_playing") {
+                            NowPlayingScreen(uiState, { navController.popBackStack() }, vm::togglePlayPause, vm::skipNext, vm::skipPrevious)
+                        }
                         composable("video") {
-                            VideoScreen(
-                                uiState = uiState,
-                                onScanVideos = vm::scanLocalVideos,
-                                onSelectVideo = vm::selectVideo,
-                                onCloseVideo = vm::clearActiveVideo,
-                                onBoostChange = vm::setBoostPercent,
-                                isFullscreen = videoFullscreen,
-                                onFullscreenChange = { videoFullscreen = it }
-                            )
+                            VideoScreen(uiState, vm::scanLocalVideos, vm::selectVideo, vm::clearActiveVideo, vm::setBoostPercent, videoFullscreen) { videoFullscreen = it }
                         }
                         composable("watch_together") {
-                            WatchTogetherScreen(
-                                uiState = uiState,
-                                onRoomCodeChange = vm::updateRoomCode,
-                                onJoinRoom = vm::joinWatchRoom,
-                                onLeaveRoom = vm::leaveWatchRoom,
-                                onTriggerCountdown = vm::startCountdown,
-                                onSendChat = vm::sendChatMessage
-                            )
+                            WatchTogetherScreen(uiState, vm::updateRoomCode, vm::joinWatchRoom, vm::leaveWatchRoom, vm::startCountdown, vm::sendChatMessage)
                         }
                         composable("streamer") {
-                            StreamerScreen(
-                                uiState = uiState,
-                                onUrlChange = vm::updateStreamUrl,
-                                onStreamNow = vm::playStreamUrl,
-                                onDownloadNow = vm::enqueueDownload
-                            )
+                            StreamerScreen(uiState, vm::updateStreamUrl, vm::playStreamUrl, vm::enqueueDownload)
                         }
                         composable("studio") {
-                            StudioScreen(
-                                uiState = uiState,
-                                onSelectTrack = vm::selectRecordTrack,
-                                onToggleRecord = vm::toggleStudioRecording,
-                                onVolumeChange = vm::setStudioTrackVolume,
-                                onToggleMute = vm::toggleStudioTrackMute,
-                                onToggleSolo = vm::toggleStudioTrackSolo,
-                                onToggleMetronome = vm::toggleMetronome,
-                                onExportMixdown = vm::exportStudioMixdown
-                            )
+                            StudioScreen(uiState, vm::selectRecordTrack, vm::toggleStudioRecording, vm::setStudioTrackVolume, vm::toggleStudioTrackMute, vm::toggleStudioTrackSolo, vm::toggleMetronome, vm::exportStudioMixdown)
                         }
-                        composable("downloads") {
-                            DownloadsScreen(
-                                uiState = uiState,
-                                onRefresh = vm::refreshDownloads,
-                                onDelete = vm::deleteDownload
-                            )
-                        }
+                        composable("downloads") { DownloadsScreen(uiState, vm::refreshDownloads, vm::deleteDownload) }
                         composable("settings") {
-                            SettingsScreen(
-                                uiState = uiState,
-                                onAmpEnabledChange = vm::setAmpEnabled,
-                                onClipGuardChange = vm::setClipGuardEnabled,
-                                onMaxCapChange = vm::setMaxCapPercent,
-                                onSubtitlesChange = vm::toggleSubtitles,
-                                onGesturesChange = vm::toggleGestures,
-                                onHeadsetControlsChange = vm::toggleHeadsetControls
-                            )
+                            SettingsScreen(uiState, vm::setAmpEnabled, vm::setClipGuardEnabled, vm::setMaxCapPercent, vm::toggleSubtitles, vm::toggleGestures, vm::toggleHeadsetControls)
                         }
                     }
                 }
