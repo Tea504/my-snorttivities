@@ -118,7 +118,7 @@ private fun DashboardHero() {
     Box(
         modifier = Modifier.fillMaxWidth().height(188.dp)
             .background(Brush.linearGradient(listOf(Color(0xFF09030F), Color(0xFF32105A), Color(0xFF09030F))))
-            .border(1.dp, GoldBorderBrush)
+            .border(1.dp, GoldBorderBrush, RoundedCornerShape(16.dp))
             .padding(horizontal = 18.dp, vertical = 14.dp)
     ) {
         Column(Modifier.align(Alignment.CenterStart).width(160.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -132,7 +132,6 @@ private fun DashboardHero() {
                     .border(2.dp, GoldBorderBrush, RoundedCornerShape(50)),
                 contentAlignment = Alignment.Center
             ) {
-                // Keep TJ as the signature mark; the connected letters form the pi-like monogram.
                 Text("T J", color = BrightGold, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
             }
             Spacer(Modifier.height(6.dp))
