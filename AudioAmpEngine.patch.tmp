@@ -1,1 +1,0 @@
-                int gainMb = (currentBoostPercent - 100) * 6;
