@@ -17,6 +17,7 @@
 
     <application
         android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.MyShit">
@@ -39,9 +40,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:host="watch"
-                    android:scheme="myshit" />
+                <data android:host="watch" android:scheme="myshit" />
             </intent-filter>
         </activity>
 
@@ -59,6 +58,9 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.snorttivities.myshit.widget.PREVIOUS" />
+                <action android:name="com.snorttivities.myshit.widget.PLAY_PAUSE" />
+                <action android:name="com.snorttivities.myshit.widget.NEXT" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
